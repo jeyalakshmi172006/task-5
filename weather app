@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gemini Weather</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        /* Custom styles for the app */
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        /* A cool blue-purple gradient background */
+        .gradient-bg {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        /* Simple animation for the weather card popping in */
+        .card-enter {
+            animation: card-enter 0.5s ease-out;
+        }
+        @keyframes card-enter {
+            from {
+                opacity: 0;
+                transform: scale(0.95) translateY(10px);
+            }
+            to {
+                opacity: 1;
+                transform: scale(1) translateY(0);
+            }
+        }
+        /* Styling for the loading spinner */
+        .loader {
+            border: 4px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            border-top: 4px solid #fff;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="gradient-bg min-h-screen flex items-center justify-center p-4">
+
+    <div class="w-full max-w-md bg-white/20 backdrop-blur-md rounded-2xl shadow-2xl p-6 text-white">
+        
+        <div class="flex flex-col sm:flex-row gap-3">
+            <input type="text" id="cityInput" placeholder="Enter a city name..." class="w-full px-4 py-3 bg-white/10 rounded-lg placeholder-white/70 focus:outline-none focus:ring-2 focus:ring-white/50 transition duration-300">
+            <button id="searchBtn" class="bg-blue-500 hover:bg-blue-600 transition duration-300 rounded-lg px-4 py-3 font-semibold flex items-center justify-center gap-2">
+                 <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clip-rule="evenodd" /></svg>
+                Search
+            </button>
+            <button id="locationBtn" title="Use my location" class="bg-gray-500/50 hover:bg-gray-500/70 transition duration-300 rounded-lg p-3 flex items-center justify-center">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+            </button>
+        </div>
+
+        <div id="weatherDisplay" class="mt-6 text-center">
+            
+            <div id="loader" class="hidden mx-auto my-8 loader"></div>
+
+            <div id="errorMessage" class="hidden bg-red-500/50 p-3 rounded-lg"></div>
+
+            <div id="weatherInfo" class="hidden card-enter">
+                <h2 id="cityName" class="text-3xl sm:text-4xl font-bold tracking-wide"></h2>
+                
+                <div id="weatherIcon" class="my-4"></div>
+                
+                <p id="temperature" class="text-6xl sm:text-7xl font-bold"></p>
+                <p id="weatherDescription" class="text-xl capitalize font-medium mt-2"></p>
+                
+                <div class="mt-8 flex justify-around bg-white/10 p-4 rounded-lg">
+                    <div class="text-center">
+                        <p class="font-semibold">Wind Speed</p>
+                        <p id="windSpeed" class="text-lg"></p>
+                    </div>
+                    <div class="text-center">
+                        <p class="font-semibold">Humidity</p>
+                        <p id="humidity" class="text-lg"></p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // DOM Element References
+        const cityInput = document.getElementById('cityInput');
+        const searchBtn = document.getElementById('searchBtn');
+        const locationBtn = document.getElementById('locationBtn');
+        const loader = document.getElementById('loader');
+        const errorMessage = document.getElementById('errorMessage');
+        const weatherInfo = document.getElementById('weatherInfo');
+        const cityNameEl = document.getElementById('cityName');
+        const weatherIconEl = document.getElementById('weatherIcon');
+        const temperatureEl = document.getElementById('temperature');
+        const weatherDescriptionEl = document.getElementById('weatherDescription');
+        const windSpeedEl = document.getElementById('windSpeed');
+        const humidityEl = document.getElementById('humidity');
+
+        // --- Core Functions ---
+
+        /**
+         * Fetches weather data by city name
+         */
+        const getWeatherByCity = async (city) => {
+            if (!city) return;
+            toggleLoading(true);
+
+            // Using Open-Meteo's free Geocoding API
+            const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=en&format=json`;
+
+            try {
+                const geoResponse = await fetch(geoUrl);
+                const geoData = await geoResponse.json();
+
+                if (!geoData.results || geoData.results.length === 0) {
+                    throw new Error('City not found. Please try again.');
+                }
+                
+                const { latitude, longitude, name } = geoData.results[0];
+                await fetchWeatherByCoords(latitude, longitude, name);
+
+            } catch (error) {
+                displayError(error.message);
+            } finally {
+                toggleLoading(false);
+            }
+        };
+
+        /**
+         * Fetches weather data using latitude and longitude
+         */
+        const fetchWeatherByCoords = async (lat, lon, name) => {
+             toggleLoading(true);
+             let cityName = name;
+
+            // If city name is not provided, use a reverse geocoding API
+             if (!cityName) {
+                 try {
+                     const reverseGeoUrl = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`;
+                     const response = await fetch(reverseGeoUrl);
+                     const data = await response.json();
+                     cityName = data.city || data.locality || "Current Location";
+                 } catch (error) {
+                     cityName = "Current Location";
+                 }
+             }
+
+            // Using Open-Meteo's free Weather Forecast API
+            const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&temperature_unit=celsius`;
+            
+            try {
+                const weatherResponse = await fetch(weatherUrl);
+                const weatherData = await weatherResponse.json();
+                
+                const current = weatherData.current;
+                const displayData = {
+                    name: cityName,
+                    temp: Math.round(current.temperature_2m),
+                    code: current.weather_code,
+                    wind: current.wind_speed_10m,
+                    humidity: current.relative_humidity_2m
+                };
+                updateDOM(displayData);
+
+            } catch (error) {
+                displayError("Could not fetch weather data.");
+            } finally {
+                 toggleLoading(false);
+            }
+        };
+
+        /**
+         * Gets the user's current location and fetches weather
+         */
+        const getWeatherByCurrentLocation = () => {
+            if (!navigator.geolocation) {
+                displayError("Geolocation is not supported by your browser.");
+                return;
+            }
+            
+            navigator.geolocation.getCurrentPosition(
+                (position) => {
+                    const { latitude, longitude } = position.coords;
+                    fetchWeatherByCoords(latitude, longitude);
+                },
+                () => {
+                    displayError("Unable to retrieve your location. Please allow location access.");
+                }
+            );
+        };
+
+        // --- UI / DOM Manipulation ---
+
+        /**
+         * Toggles the visibility of the loading spinner
+         */
+        const toggleLoading = (isLoading) => {
+            errorMessage.classList.add('hidden');
+            if (isLoading) {
+                loader.classList.remove('hidden');
+                weatherInfo.classList.add('hidden');
+            } else {
+                loader.classList.add('hidden');
+            }
+        };
+
+        /**
+         * Displays an error message
+         */
+        const displayError = (message) => {
+            errorMessage.textContent = `⚠️ ${message}`;
+            errorMessage.classList.remove('hidden');
+            weatherInfo.classList.add('hidden');
+        };
+
+        /**
+         * Updates the webpage with the weather information
+         */
+        const updateDOM = (data) => {
+            errorMessage.classList.add('hidden');
+            weatherInfo.classList.remove('hidden');
+
+            const { description, icon } = getWeatherInfo(data.code);
+
+            cityNameEl.textContent = data.name;
+            weatherIconEl.innerHTML = icon;
+            temperatureEl.innerHTML = `${data.temp}&deg;C`;
+            weatherDescriptionEl.textContent = description;
+            windSpeedEl.textContent = `${data.wind} km/h`;
+            humidityEl.textContent = `${data.humidity}%`;
+        };
+        
+        /**
+         * Converts WMO weather code to a description and an SVG icon
+         */
+        const getWeatherInfo = (code) => {
+            const weatherMap = {
+                0: { description: 'Clear Sky', icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24 inline-block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" /></svg>` },
+                1: { description: 'Mainly Clear', icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24 inline-block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z" /></svg>` },
+                2: { description: 'Partly Cloudy', icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24 inline-block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z" /></svg>` },
+                3: { description: 'Overcast', icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24 inline-block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z" /></svg>` },
+                45: { description: 'Fog', icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24 inline-block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M3 14h18M3 18h18" /></svg>` },
+                48: { description: 'Depositing Rime Fog', icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24 inline-block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M3 14h18M3 18h18" /></svg>` },
+                51: { description: 'Light Drizzle', icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24 inline-block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M7 16l-4-4m0 0l4-4m-4 4h18" /></svg>` },
+                53: { description: 'Moderate Drizzle', icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24 inline-block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15zM8 19v1m0-1v.01" /></svg>` },
+                55: { description: 'Dense Drizzle', icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24 inline-block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15zM8 19v1m0-1v.01m4 1v1m0-1v.01m4-1v1m0-1v.01" /></svg>` },
+                61: { description: 'Slight Rain', icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24 inline-block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19.428 15.428a8 8 0 11-12.856 0M12 21v-4M8 19v2M16 19v2" /></svg>` },
+                63: { description: 'Moderate Rain', icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24 inline-block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19.428 15.428a8 8 0 11-12.856 0M12 21v-4M8 19v2M16 19v2" /></svg>` },
+                65: { description: 'Heavy Rain', icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24 inline-block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15zM12 19v2m-4-2v2m8-2v2" /></svg>` },
+                80: { description: 'Slight Rain Showers', icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24 inline-block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19.428 15.428a8 8 0 11-12.856 0M12 21v-4M8 19v2M16 19v2" /></svg>` },
+                81: { description: 'Moderate Rain Showers', icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24 inline-block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19.428 15.428a8 8 0 11-12.856 0M12 21v-4M8 19v2M16 19v2" /></svg>` },
+                82: { description: 'Violent Rain Showers', icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24 inline-block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15zM12 19v2m-4-2v2m8-2v2" /></svg>` },
+                95: { description: 'Thunderstorm', icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24 inline-block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>` },
+                96: { description: 'Thunderstorm with Slight Hail', icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24 inline-block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>` },
+                99: { description: 'Thunderstorm with Heavy Hail', icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24 inline-block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>` }
+            };
+            
+            // Fallback for other codes (snow, freezing rain, etc.)
+            return weatherMap[code] || { description: 'Weather data unavailable', icon: '❓' };
+        };
+
+        // --- Event Listeners ---
+
+        searchBtn.addEventListener('click', () => getWeatherByCity(cityInput.value));
+
+        cityInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                getWeatherByCity(cityInput.value);
+            }
+        });
+
+        locationBtn.addEventListener('click', getWeatherByCurrentLocation);
+
+        // --- Initial Load ---
+
+        // Load weather for a default location when the page loads
+        document.addEventListener('DOMContentLoaded', () => {
+            getWeatherByCity("Silvarpatti");
+        });
+
+    </script>
+</body>
+</html>
